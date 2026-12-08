@@ -1,0 +1,15 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+.data/
+.selftest-data/
+selftest-*
+*.log
+.pytest_cache/
+.mypy_cache/
+.DS_Store

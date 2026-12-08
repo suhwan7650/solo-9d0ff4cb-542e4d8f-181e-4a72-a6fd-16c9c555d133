@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# 本地虚拟环境
+.venv/
+venv/
+
+# 本地运行的数据目录（Docker 用命名卷 /data）
+.data/
+.selftest-data/
+
+# 自测临时产物
+selftest-*.log
+
+# OS / 编辑器
+.DS_Store
+.idea/
+.vscode/

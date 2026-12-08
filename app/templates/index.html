@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>缺陷分类 · 平滑权重对照试跑台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%93%8A%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark"> defect<span>·EMA</span></div>
+    <div>
+      <h1>缺陷分类模型上线前 · 平滑权重纠正对照试跑</h1>
+      <p class="subtitle">Flask + NumPy 线性逻辑回归 ｜ 单样本确定性 SGD ｜ 检查点与 EMA 权重同卷持久化</p>
+    </div>
+  </div>
+  <div class="topbar-status">
+    <span id="health-dot" class="dot dot-unknown"></span>
+    <span id="health-text">连接中…</span>
+    <span class="topbar-step">已提交步 <b id="top-step">#–</b></span>
+  </div>
+</header>
+
+<main class="layout">
+
+  <!-- 概览卡片 -->
+  <section class="stat-row" aria-label="当前已提交步验证概览">
+    <div class="stat-card">
+      <div class="stat-label">当前已提交步号</div>
+      <div class="stat-value" id="stat-step">#–</div>
+      <div class="stat-note">检查点中最后成功步</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">原始权重 w · 验证正确</div>
+      <div class="stat-value" id="stat-raw">–/24</div>
+      <div class="stat-note" id="stat-raw-acc">准确率 –</div>
+    </div>
+    <div class="stat-card stat-ema">
+      <div class="stat-label">EMA 平滑权重 ē · 验证正确</div>
+      <div class="stat-value" id="stat-ema">–/24</div>
+      <div class="stat-note" id="stat-ema-acc">准确率 –</div>
+    </div>
+    <div class="stat-card stat-rescue">
+      <div class="stat-label">平滑可纠正误判</div>
+      <div class="stat-value"><span id="stat-rescued">–</span> <small>个</small></div>
+      <div class="stat-note" id="stat-hurt">反向滞后误伤 – 个</div>
+    </div>
+  </section>
+
+  <div class="grid-two">
+    <!-- 左列：训练控制台 -->
+    <section class="card" id="train-card">
+      <div class="card-head">
+        <h2>① 训练推进</h2>
+        <span class="tag tag-muted" id="train-config">lr=0.30 · EMA decay=0.80</span>
+      </div>
+
+      <div class="train-controls">
+        <button id="btn-step" class="btn btn-primary" type="button">▶ 推进训练一步</button>
+        <button id="btn-step-fail" class="btn btn-danger" type="button">⚠ 推进一步并模拟保存失败</button>
+      </div>
+      <label class="fault-switch">
+        <input type="checkbox" id="fault-arm">
+        <span>持续注入保存故障（开启后每次保存都失败，直到关闭）</span>
+      </label>
+
+      <div id="action-alert" class="alert alert-hidden" role="status"></div>
+
+      <div class="chart-wrap">
+        <div class="chart-title">
+          <span>已提交步训练损失与验证准确率</span>
+          <span class="legend"><i class="lg lg-loss"></i>训练损失 <i class="lg lg-raw"></i>原始准确率 <i class="lg lg-ema"></i>EMA 准确率</span>
+        </div>
+        <svg id="history-chart" viewBox="0 0 560 170" preserveAspectRatio="none" role="img" aria-label="训练历史曲线"></svg>
+      </div>
+
+      <div class="table-scroll">
+        <table class="mini-table" id="history-table">
+          <thead>
+            <tr><th>步</th><th>训练样本</th><th>损失</th><th>原始正确</th><th>EMA正确</th><th>EMA纠正</th><th>误伤</th></tr>
+          </thead>
+          <tbody><tr><td colspan="7" class="empty">暂无历史</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 右列：检查点 + 数据集 -->
+    <div class="side-col">
+      <section class="card" id="checkpoint-card">
+        <div class="card-head">
+          <h2>② 持久卷检查点</h2>
+          <button id="btn-refresh-state" class="btn btn-mini" type="button">刷新</button>
+        </div>
+        <p class="muted small">每个成功步保存 <code>ckpt-step-XXXXXX.npz</code>，同时含<b>当前权重 w</b>、<b>EMA 权重 ē</b>、<b>步号</b>与训练历史；<b>只留最近两个成功步</b>。保存失败不产生新检查点，内存沿用上一步；重启从最新成功检查点继续。</p>
+        <div class="data-dir" id="data-dir">DATA_DIR：–</div>
+        <ul class="ckpt-list" id="ckpt-list"><li class="empty">加载中…</li></ul>
+      </section>
+
+      <section class="card" id="dataset-card">
+        <div class="card-head"><h2>③ 内置带标签样本</h2><span class="tag tag-muted" id="dataset-counts">–</span></div>
+        <p class="muted small" id="dataset-desc">确定性合成的缺陷检测样本，固定随机种子，重启后序列不变。</p>
+        <div class="feature-list" id="feature-list"></div>
+        <details class="dataset-details">
+          <summary>查看全部 40 条训练样本</summary>
+          <div class="table-scroll max-260">
+            <table class="mini-table" id="train-sample-table">
+              <thead><tr><th>ID</th><th>x1 几何偏差</th><th>x2 粗糙度</th><th>x3 缺陷密度</th><th>标签</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    </div>
+  </div>
+
+  <!-- 对照验证 -->
+  <section class="card validation-card" id="validation-card">
+    <div class="card-head">
+      <h2>④ 发起对照验证（逐页查看两套预测）</h2>
+      <div class="val-controls">
+        <label class="inline-label">每页
+          <select id="page-size">
+            <option value="6">6 条</option>
+            <option value="8" selected>8 条</option>
+            <option value="12">12 条</option>
+            <option value="24">24 条（单页）</option>
+          </select>
+        </label>
+        <button id="btn-start-validation" class="btn btn-primary" type="button">🔎 发起对照验证（锁定当前已提交步）</button>
+      </div>
+    </div>
+
+    <div id="val-empty" class="val-empty">
+      <p>点击「发起对照验证」：系统会在<b>首查瞬间</b>锁定当前最后成功提交的步号，并把该步的<b>原始权重</b>与<b>EMA 权重</b>复制为分页快照。</p>
+      <p class="muted">之后即使继续训练、旧检查点被裁剪清理，翻页仍使用首查选定的原步权重 —— 每页都会显示真实标签、两套预测与锁定步号。验证期间训练可照常推进。</p>
+    </div>
+
+    <div id="val-panel" class="val-panel hidden">
+      <div class="pin-banner">
+        <div class="pin-main">
+          <span class="pin-lock">🔒 首查锁定提交步</span>
+          <span class="pin-step">#<b id="pin-step">–</b></span>
+          <span class="pin-vid" id="pin-vid"></span>
+        </div>
+        <div class="pin-note">权重为该步快照（服务端会话 + <code>validations/&lt;vid&gt;.npz</code>），检查点清理与后续训练均不影响翻页。
+          <a id="pin-link" href="#" target="_blank" rel="noopener">打开独立页面 ↗</a>
+        </div>
+      </div>
+
+      <div class="summary-chips" id="val-summary"></div>
+
+      <div class="filter-bar" id="filter-bar" role="tablist">
+        <button class="filter-btn active" data-filter="all" type="button">全部样本</button>
+        <button class="filter-btn" data-filter="ema_rescued" type="button">🟢 仅看 EMA 纠正</button>
+        <button class="filter-btn" data-filter="disagree" type="button">两套预测分歧</button>
+        <button class="filter-btn" data-filter="ema_hurt" type="button">🟠 EMA 滞后误伤</button>
+        <button class="filter-btn" data-filter="both_wrong" type="button">⚫ 两套均错</button>
+      </div>
+
+      <div class="table-scroll">
+        <table class="compare-table" id="compare-table">
+          <thead>
+            <tr>
+              <th>样本</th>
+              <th>检测信号 x1 / x2 / x3</th>
+              <th>真实标签</th>
+              <th>原始权重 w 预测</th>
+              <th>EMA 权重 ē 预测</th>
+              <th>对照结论</th>
+            </tr>
+          </thead>
+          <tbody id="compare-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="pager">
+        <button id="page-prev" class="btn btn-mini" type="button">← 上一页</button>
+        <span id="page-info" class="page-info">第 – / – 页</span>
+        <button id="page-next" class="btn btn-mini" type="button">下一页 →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 事件日志 -->
+  <section class="card log-card">
+    <div class="card-head"><h2>运行事件日志</h2><button id="btn-clear-log-view" class="btn btn-mini" type="button">清空视图</button></div>
+    <ul class="event-log" id="event-log"><li class="empty">等待事件…</li></ul>
+  </section>
+
+  <footer class="footer">
+    <span>缺陷分类模型平滑权重对照试跑台 · Flask + NumPy · 检查点保留最近 2 个成功步 · 保存失败沿用上一步 · 重启从最后成功步恢复</span>
+  </footer>
+</main>
+
+<script>window.__INITIAL_VID__ = {{ initial_vid | tojson }};</script>
+<script src="/static/app.js" defer></script>
+</body>
+</html>
